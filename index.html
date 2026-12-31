@@ -95,6 +95,15 @@
         ⚠ {{ criticalAlert.title }}
       </button>
 
+      <button
+        v-if="!rehearsalActive && config.keepAwake && !keepAwakeState.active"
+        type="button"
+        class="stage-badge warning"
+        @click.stop="armKeepAwake()"
+      >
+        ☀ Tap once to keep screen awake
+      </button>
+
       <span v-if="config.showLiveClock" class="stage-badge clock-pill">
         Now: {{ display.liveNowText }}
       </span>
@@ -248,12 +257,12 @@
       <button
         type="button"
         class="hud-btn"
-        :class="{ active: wakeLockActive }"
+        :class="{ active: keepAwakeState.active }"
         @click="toggleWakeLock()"
-        title="Keep Screen Awake"
+        :title="'Keep Screen Awake: ' + keepAwakeState.modeLabel"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        <span class="hud-text">{{ wakeLockActive ? 'Awake' : 'Wake' }}</span>
+        <span class="hud-text">{{ keepAwakeState.active ? 'Awake' : 'Wake' }}</span>
       </button>
 
       <button type="button" class="hud-btn" @click="toggleFullscreen()" title="Fullscreen (F)">
@@ -507,6 +516,27 @@
                 type="checkbox"
                 :checked="config.useNetworkTime"
                 @change="updateField('useNetworkTime', $event.target.checked)"
+              />
+            </label>
+          </section>
+
+          <!-- Screen Keep-Awake Status -->
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Keep Screen Awake</span>
+              <span :class="keepAwakeState.active ? 'status-pill-ok' : 'status-pill-warn'">
+                {{ keepAwakeState.modeLabel }}
+              </span>
+            </h3>
+            <p class="field-hint">
+              Uses a 3-layer stack for iPhone, Android, and desktop: native <strong>Screen Wake Lock</strong> + looped silent inline <strong>NoSleep video</strong> + silent <strong>AudioContext</strong> keepalive. Auto-arms on your first tap.
+            </p>
+            <label class="switch-row">
+              <span>Keep screen awake during countdown</span>
+              <input
+                type="checkbox"
+                :checked="config.keepAwake"
+                @change="onToggleKeepAwakeCheckbox($event.target.checked)"
               />
             </label>
           </section>

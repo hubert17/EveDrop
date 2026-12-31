@@ -1,4 +1,4 @@
-const CACHE_NAME = 'evedrop-shell-v1';
+const CACHE_NAME = 'evedrop-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const APP_SHELL = [
   './css/styles.css',
   './vendor/petite-vue.es.js',
   './js/app.js',
+  './js/keep-awake.js',
   './js/time-engine.js',
   './js/storage.js',
   './js/themes.js',

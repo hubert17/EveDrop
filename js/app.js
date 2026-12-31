@@ -34,11 +34,12 @@ import {
 } from './prompt-generator.js';
 import { CelebrationCanvas } from './celebration.js';
 import { SoundEngine } from './audio.js';
+import { KeepAwakeEngine } from './keep-awake.js';
 
 // Non-reactive singleton controllers (never wrap in petite-vue reactive proxy)
 let celebrationCtrl = null;
 const soundEngine = new SoundEngine();
-let wakeLockSentinel = null;
+let keepAwakeEngine = null;
 let deferredInstallPrompt = null;
 let hudTimer = null;
 let toastTimer = null;
@@ -64,6 +65,7 @@ function createDefaultConfig() {
     streamDelaySec: 0,
     cleanBroadcast: false,
     useNetworkTime: true,
+    keepAwake: true,
     themeId: theme.id,
     fontId: theme.fontId,
     textColor: theme.textColor,
@@ -134,6 +136,14 @@ const state = reactive({
   isFullscreen: false,
   soundEnabled: false,
   wakeLockActive: false,
+  keepAwakeState: {
+    enabled: true,
+    active: false,
+    nativeActive: false,
+    videoActive: false,
+    audioActive: false,
+    modeLabel: 'Arming...',
+  },
   toastMessage: '',
   bgObjectUrl: '',
   bgUrlError: false,
@@ -422,15 +432,26 @@ const state = reactive({
       }, 200);
     });
 
-    // Re-acquire wake lock when returning to tab
+    // Refresh tick when returning to tab
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         this.updateTick();
-        if (this.wakeLockActive && !wakeLockSentinel) {
-          this.requestWakeLock();
-        }
       }
     });
+
+    // Initialize 3-layer keep-awake engine (Wake Lock + NoSleep silent video + silent audio)
+    keepAwakeEngine = new KeepAwakeEngine((st) => {
+      this.keepAwakeState.enabled = st.enabled;
+      this.keepAwakeState.active = st.active;
+      this.keepAwakeState.nativeActive = st.nativeActive;
+      this.keepAwakeState.videoActive = st.videoActive;
+      this.keepAwakeState.audioActive = st.audioActive;
+      this.keepAwakeState.modeLabel = st.modeLabel;
+      this.wakeLockActive = st.active;
+    });
+    if (this.config.keepAwake) {
+      keepAwakeEngine.enable(false);
+    }
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
@@ -581,6 +602,9 @@ const state = reactive({
 
   revealFromStandby() {
     this.standbyActive = false;
+    if (this.config.keepAwake && keepAwakeEngine) {
+      keepAwakeEngine.armFromGesture();
+    }
     if (this.soundEnabled) {
       soundEngine.setEnabled(true);
     }
@@ -590,6 +614,9 @@ const state = reactive({
 
   startRehearsal(seconds = 15) {
     this.standbyActive = false;
+    if (this.config.keepAwake && keepAwakeEngine) {
+      keepAwakeEngine.armFromGesture();
+    }
     this.rehearsalActive = true;
     hasCelebratedRehearsal = false;
     lastTickSecond = null;
@@ -890,38 +917,38 @@ const state = reactive({
     }
   },
 
-  async requestWakeLock() {
-    if (!('wakeLock' in navigator)) {
-      this.wakeLockActive = false;
-      this.showToast('Screen Wake Lock not supported on this browser');
-      return;
-    }
-    try {
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      this.wakeLockActive = true;
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockSentinel = null;
-      });
-    } catch {
-      this.wakeLockActive = false;
+  armKeepAwake() {
+    this.config.keepAwake = true;
+    this.persist();
+    if (keepAwakeEngine) {
+      keepAwakeEngine.enable(true);
+      this.showToast('Screen Keep-Awake armed (Wake Lock + NoSleep)');
     }
   },
 
   async toggleWakeLock() {
-    if (this.wakeLockActive) {
-      this.wakeLockActive = false;
-      if (wakeLockSentinel) {
-        try {
-          await wakeLockSentinel.release();
-        } catch {
-          // ignore
-        }
-        wakeLockSentinel = null;
-      }
-      this.showToast('Screen Wake Lock off');
+    if (this.config.keepAwake) {
+      this.config.keepAwake = false;
+      this.persist();
+      if (keepAwakeEngine) await keepAwakeEngine.disable();
+      this.showToast('Screen Keep-Awake OFF');
     } else {
-      await this.requestWakeLock();
-      if (this.wakeLockActive) this.showToast('Screen will stay awake');
+      this.config.keepAwake = true;
+      this.persist();
+      if (keepAwakeEngine) keepAwakeEngine.enable(true);
+      this.showToast('Screen Keep-Awake ON (Wake Lock + NoSleep)');
+    }
+  },
+
+  onToggleKeepAwakeCheckbox(checked) {
+    if (checked) {
+      this.config.keepAwake = true;
+      this.persist();
+      if (keepAwakeEngine) keepAwakeEngine.enable(true);
+    } else {
+      this.config.keepAwake = false;
+      this.persist();
+      if (keepAwakeEngine) void keepAwakeEngine.disable();
     }
   },
 
