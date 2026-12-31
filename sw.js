@@ -1,11 +1,13 @@
-const CACHE_NAME = 'evedrop-shell-v2';
+const CACHE_NAME = 'evedrop-shell-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
+  './css/styles.css?v=4',
   './vendor/petite-vue.es.js',
   './js/app.js',
+  './js/app.js?v=4',
   './js/keep-awake.js',
   './js/time-engine.js',
   './js/storage.js',
@@ -34,7 +36,16 @@ const FONT_HOSTS = new Set([
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => Promise.all(
+        APP_SHELL.map(async (url) => {
+          const fresh = await fetch(new Request(url, { cache: 'reload' }));
+          if (fresh && fresh.ok) {
+            await cache.put(url, fresh);
+          }
+        })
+      ))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -95,24 +106,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for same-origin app shell assets with offline index fallback for navigation.
+  // Network-first for same-origin app shell assets so updates never mix old & new files.
+  // Revalidate navigations against ETag to bypass GitHub Pages max-age=600 HTTP cache.
+  // Falls back cleanly to cache when offline.
   event.respondWith(
-    caches.match(req, { ignoreSearch: false }).then((cached) => {
-      if (cached) return cached;
-      return fetch(req)
-        .then((res) => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => {
+    fetch(req.mode === 'navigate' ? new Request(req, { cache: 'no-cache' }) : req)
+      .then((res) => {
+        if (res && res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
           if (req.mode === 'navigate') {
             return caches.match('./index.html');
           }
           return new Response('Offline', { status: 503, statusText: 'Offline' });
-        });
-    })
+        })
+      )
   );
 });

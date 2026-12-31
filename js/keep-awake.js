@@ -19,7 +19,10 @@ export class KeepAwakeEngine {
 
     this.boundVisibilityChange = () => this.onVisibilityChange();
     this.boundFocus = () => this.onFocus();
-    this.boundGesture = () => this.armFromGesture();
+    this.boundGesture = (e) => {
+      if (e && e.isTrusted === false) return;
+      this.armFromGesture();
+    };
   }
 
   getStatus() {

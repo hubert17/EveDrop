@@ -152,6 +152,7 @@ const state = reactive({
   deviceAspect: detectDeviceAspectRatio(),
   canInstallPwa: false,
   swReady: false,
+  updateAvailable: false,
 
   // Drift state
   driftState: {
@@ -468,11 +469,35 @@ const state = reactive({
       this.showToast('EveDrop installed!');
     });
 
-    // Register Service Worker
+    // Register Service Worker & listen for live updates
     if ('serviceWorker' in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController) {
+          this.updateAvailable = true;
+        }
+      });
       navigator.serviceWorker.register('./sw.js')
-        .then(() => {
+        .then((reg) => {
           this.swReady = true;
+          if (reg.waiting && hadController) {
+            this.updateAvailable = true;
+          }
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && hadController) {
+                this.updateAvailable = true;
+              }
+            });
+          });
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              reg.update().catch(() => {});
+            }
+          });
+          setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
         })
         .catch(() => {
           this.swReady = false;
@@ -527,8 +552,16 @@ const state = reactive({
     this.settingsOpen = true;
     const dlg = document.getElementById('settings-dialog');
     if (dlg && !dlg.open) {
-      dlg.showModal();
+      try {
+        dlg.showModal();
+      } catch {
+        dlg.setAttribute('open', '');
+      }
     }
+  },
+
+  applyAppUpdate() {
+    window.location.reload();
   },
 
   openPromptTab() {

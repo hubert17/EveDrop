@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/styles.css?v=4" />
 </head>
 <body>
   <div
@@ -96,7 +96,16 @@
       </button>
 
       <button
-        v-if="!rehearsalActive && config.keepAwake && !keepAwakeState.active"
+        v-if="updateAvailable"
+        type="button"
+        class="stage-badge stream"
+        @click.stop="applyAppUpdate()"
+      >
+        ✨ New update ready — Tap to refresh
+      </button>
+
+      <button
+        v-if="!rehearsalActive && config.keepAwake && !keepAwakeState?.active"
         type="button"
         class="stage-badge warning"
         @click.stop="armKeepAwake()"
@@ -157,13 +166,13 @@
           <span class="countdown-label">Sec</span>
         </div>
 
-        <template v-if="config.showMillis && !display.isFinal10">
+        <span class="millis-group" v-if="config.showMillis && !display.isFinal10">
           <span class="countdown-sep">.</span>
           <div class="countdown-unit ms-unit">
             <span class="countdown-value">{{ display.ms2 }}</span>
             <span class="countdown-label">cs</span>
           </div>
-        </template>
+        </span>
       </section>
 
       <!-- Post-Zero Celebration State -->
@@ -195,9 +204,9 @@
       <h1 class="event-name">{{ config.eventName || 'EveDrop Countdown' }}</h1>
       <p class="standby-meta">
         Target: <strong>{{ guardrails.summaryText }}</strong>
-        <template v-if="config.deliveryMode === 'facebook-live' && config.streamDelaySec !== 0">
+        <span v-if="config.deliveryMode === 'facebook-live' && config.streamDelaySec !== 0">
           <br />Facebook Live Offset active: screen hits 00:00:00 at {{ guardrails.dualStreamPreview?.screenZero12 }}.
-        </template>
+        </span>
       </p>
       <button type="button" class="btn-reveal" @click.stop="revealFromStandby()">
         ▶ Start / Reveal Countdown
@@ -213,7 +222,7 @@
       class="hud-toolbar"
       :class="{ 'hud-hidden': hudHidden && !settingsOpen && !standbyActive }"
       aria-label="Stage controls"
-      @click.stop
+      @click.stop="wakeHud()"
     >
       <button type="button" class="hud-btn primary" @click="openSettings()" title="Settings (S)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -257,12 +266,12 @@
       <button
         type="button"
         class="hud-btn"
-        :class="{ active: keepAwakeState.active }"
+        :class="{ active: keepAwakeState?.active }"
         @click="toggleWakeLock()"
-        :title="'Keep Screen Awake: ' + keepAwakeState.modeLabel"
+        :title="'Keep Screen Awake: ' + (keepAwakeState?.modeLabel || 'Wake')"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        <span class="hud-text">{{ keepAwakeState.active ? 'Awake' : 'Wake' }}</span>
+        <span class="hud-text">{{ keepAwakeState?.active ? 'Awake' : 'Wake' }}</span>
       </button>
 
       <button type="button" class="hud-btn" @click="toggleFullscreen()" title="Fullscreen (F)">
@@ -275,6 +284,17 @@
         <span class="hud-text">Lock</span>
       </button>
     </nav>
+
+    <!-- Subtle persistent corner controls button when HUD auto-hides -->
+    <button
+      v-if="!presenterLocked && hudHidden && !settingsOpen && !standbyActive && !isCleanBroadcast"
+      type="button"
+      class="hud-reveal-fab"
+      @click.stop="openSettings()"
+      title="Open Settings (S)"
+    >
+      ⚙ Controls
+    </button>
 
     <!-- Presenter Unlock FAB -->
     <button
@@ -316,7 +336,7 @@
 
       <div class="drawer-body">
         <!-- ================= TAB 1: TIME & SAFETY ================= -->
-        <template v-if="activeTab === 'time'">
+        <div class="tab-panel" v-show="activeTab === 'time'">
           <section class="section-card">
             <h3 class="section-heading">
               <span>Finish Time Target</span>
@@ -423,7 +443,7 @@
               </button>
             </div>
 
-            <template v-if="config.deliveryMode === 'facebook-live'">
+            <div class="sub-stack" v-show="config.deliveryMode === 'facebook-live'">
               <p class="field-hint">
                 Facebook Live typically lags <strong>10–20 seconds</strong> behind real time (default <strong>15s</strong>). A positive delay fires on-screen <strong>00:00:00 earlier</strong> so viewers celebrate right on time!
               </p>
@@ -471,15 +491,15 @@
                 <div class="dual-clock-grid">
                   <div class="dual-clock-cell">
                     <small>Your Screen 00:00:00</small>
-                    <strong>{{ guardrails.dualStreamPreview.screenZero12 }}</strong>
+                    <strong>{{ guardrails.dualStreamPreview ? guardrails.dualStreamPreview.screenZero12 : '' }}</strong>
                   </div>
                   <span style="color:#93c5fd;font-weight:700;">→</span>
                   <div class="dual-clock-cell">
                     <small>FB Live Viewers See 0</small>
-                    <strong>{{ guardrails.dualStreamPreview.viewerZero12 }}</strong>
+                    <strong>{{ guardrails.dualStreamPreview ? guardrails.dualStreamPreview.viewerZero12 : '' }}</strong>
                   </div>
                 </div>
-                <p class="field-hint" style="color:#dbeafe;margin:0;">{{ guardrails.dualStreamPreview.summary }}</p>
+                <p class="field-hint" style="color:#dbeafe;margin:0;">{{ guardrails.dualStreamPreview ? guardrails.dualStreamPreview.summary : '' }}</p>
               </div>
 
               <label class="switch-row">
@@ -490,7 +510,7 @@
                   @change="updateField('cleanBroadcast', $event.target.checked)"
                 />
               </label>
-            </template>
+            </div>
           </section>
 
           <!-- Network Time & Clock Drift Sync -->
@@ -524,8 +544,8 @@
           <section class="section-card">
             <h3 class="section-heading">
               <span>Keep Screen Awake</span>
-              <span :class="keepAwakeState.active ? 'status-pill-ok' : 'status-pill-warn'">
-                {{ keepAwakeState.modeLabel }}
+              <span :class="keepAwakeState?.active ? 'status-pill-ok' : 'status-pill-warn'">
+                {{ keepAwakeState?.modeLabel || 'Arming...' }}
               </span>
             </h3>
             <p class="field-hint">
@@ -540,10 +560,10 @@
               />
             </label>
           </section>
-        </template>
+        </div>
 
         <!-- ================= TAB 2: ARTWORK & STYLE ================= -->
-        <template v-if="activeTab === 'style'">
+        <div class="tab-panel" v-show="activeTab === 'style'">
           <section class="section-card">
             <h3 class="section-heading">Theme Presets</h3>
             <div class="theme-grid">
@@ -734,10 +754,10 @@
               <input type="checkbox" :checked="config.showCountUpAfterZero" @change="updateField('showCountUpAfterZero', $event.target.checked)" />
             </label>
           </section>
-        </template>
+        </div>
 
         <!-- ================= TAB 3: AI PROMPT STUDIO ================= -->
-        <template v-if="activeTab === 'prompt'">
+        <div class="tab-panel" v-show="activeTab === 'prompt'">
           <section class="section-card">
             <h3 class="section-heading">
               <span>Recommended Aspect Ratio</span>
@@ -802,7 +822,7 @@
               />
             </label>
 
-            <template v-if="promptConfig.attachEnabled">
+            <div class="sub-stack" v-show="promptConfig.attachEnabled">
               <div class="field">
                 <span class="field-label">How many images will you attach?</span>
                 <div class="chip-row">
@@ -839,7 +859,7 @@
                   @input="updatePromptField('attachNotes', $event.target.value)"
                 ></textarea>
               </div>
-            </template>
+            </div>
           </section>
 
           <section class="section-card">
@@ -885,10 +905,10 @@
               1. Copy this prompt · 2. Paste in Gemini / ChatGPT / Midjourney (attach any photos/logos) · 3. Download the image and upload it under <strong>Artwork</strong>.
             </p>
           </section>
-        </template>
+        </div>
 
         <!-- ================= TAB 4: SAVED & BACKUP ================= -->
-        <template v-if="activeTab === 'saved'">
+        <div class="tab-panel" v-show="activeTab === 'saved'">
           <section class="section-card">
             <h3 class="section-heading">Saved Event Presets</h3>
             <div style="display:flex;gap:8px;">
@@ -957,11 +977,11 @@
               Reset to Next New Year Defaults
             </button>
           </section>
-        </template>
+        </div>
       </div>
     </dialog>
   </div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=4"></script>
 </body>
 </html>
