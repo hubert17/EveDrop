@@ -116,7 +116,7 @@ function createDefaultConfig() {
     showMillis: false,
     showTargetPill: true,
     showLiveClock: false,
-    showCountUpAfterZero: true,
+    showCountUpAfterZero: false,
   };
 }
 
