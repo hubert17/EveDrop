@@ -1,0 +1,32 @@
+{
+  "name": "EveDrop — Event & New Year Countdown",
+  "short_name": "EveDrop",
+  "description": "Confusion-free fullscreen event and New Year countdown with timezone guardrails, Facebook Live stream-delay offset, AI prompt studio, and offline PWA support.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "categories": ["utilities", "lifestyle", "entertainment"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

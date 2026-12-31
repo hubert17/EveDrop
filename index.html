@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>EveDrop — Event &amp; New Year Countdown</title>
+  <meta name="description" content="Confusion-free fullscreen event and New Year countdown PWA with timezone guardrails, Facebook Live stream delay offset, local-first custom backgrounds, and AI image prompt studio." />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EveDrop" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+
+  <!-- Progressive Google Fonts with instant offline system fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div
+    id="app"
+    class="stage-root"
+    :class="{
+      'layout-bottom': config.layoutAlign === 'bottom',
+      'card-none': activeTheme.cardStyle === 'none',
+      'card-neon': activeTheme.cardStyle === 'neon',
+      'is-light': activeTheme.isLight
+    }"
+    :style="stageStyleVars"
+    v-cloak
+    @vue:mounted="init()"
+    @mousemove="wakeHud()"
+    @touchstart.passive="wakeHud()"
+    @click="onStageClick($event)"
+  >
+    <!-- Layer 0: Theme Gradient -->
+    <div class="stage-bg-gradient"></div>
+
+    <!-- Layer 1: Custom Background Image (IndexedDB blob URL or HTTPS URL) -->
+    <img
+      v-if="effectiveBgSrc"
+      class="stage-bg-image"
+      :src="effectiveBgSrc"
+      alt=""
+      aria-hidden="true"
+      @error="onBgImageError()"
+    />
+
+    <!-- Layer 2: Scrim + Optional Festive Bokeh -->
+    <div class="stage-scrim"></div>
+    <div v-if="activeTheme.bokeh" class="bokeh-layer" aria-hidden="true">
+      <div class="bokeh-orb"></div>
+      <div class="bokeh-orb"></div>
+      <div class="bokeh-orb"></div>
+      <div class="bokeh-orb"></div>
+      <div class="bokeh-orb"></div>
+    </div>
+
+    <!-- Layer 3: Fireworks & Confetti Canvas -->
+    <canvas id="celebration-canvas" aria-hidden="true"></canvas>
+
+    <!-- Layer 4: Top Context & Warning Badges (hidden in Clean Broadcast Mode) -->
+    <div class="top-badges" v-if="!isCleanBroadcast && !standbyActive">
+      <button
+        v-if="rehearsalActive"
+        type="button"
+        class="stage-badge rehearsal"
+        @click.stop="exitRehearsal()"
+      >
+        ● REHEARSAL MODE — Exit
+      </button>
+
+      <button
+        v-if="!rehearsalActive && config.deliveryMode === 'facebook-live' && config.streamDelaySec !== 0"
+        type="button"
+        class="stage-badge stream"
+        @click.stop="openSettings('time')"
+      >
+        FB Live Offset: {{ config.streamDelaySec > 0 ? '-' + config.streamDelaySec + 's early' : '+' + Math.abs(config.streamDelaySec) + 's' }}
+      </button>
+
+      <button
+        v-if="!rehearsalActive && criticalAlert"
+        type="button"
+        class="stage-badge"
+        :class="criticalAlert.severity"
+        @click.stop="openSettings('time')"
+      >
+        ⚠ {{ criticalAlert.title }}
+      </button>
+
+      <span v-if="config.showLiveClock" class="stage-badge clock-pill">
+        Now: {{ display.liveNowText }}
+      </span>
+    </div>
+
+    <!-- Layer 5: Main Stage Content -->
+    <main class="stage-content" aria-live="off">
+      <img
+        v-if="logoSrc"
+        class="stage-logo"
+        :src="logoSrc"
+        :alt="config.eventName + ' logo'"
+      />
+
+      <header class="event-header" v-if="!display.isZeroReached || !config.celebrationText">
+        <p v-if="config.subtitle" class="event-subtitle">{{ config.subtitle }}</p>
+        <h1 class="event-name">{{ config.eventName || 'EveDrop Countdown' }}</h1>
+      </header>
+
+      <!-- Active Countdown Digits -->
+      <section
+        v-if="!display.isZeroReached"
+        class="countdown-wrap"
+        :class="{
+          'final-10': display.isFinal10,
+          'solo-seconds': display.isFinal10 && !display.showDays && !display.showHours && !display.showMinutes,
+          'has-4': display.showDays && display.showHours && display.showMinutes
+        }"
+        aria-label="Countdown timer"
+      >
+        <div class="countdown-unit" v-if="display.showDays">
+          <span class="countdown-value">{{ display.dd }}</span>
+          <span class="countdown-label">Days</span>
+        </div>
+        <span class="countdown-sep" v-if="display.showDays">:</span>
+
+        <div class="countdown-unit" v-if="display.showHours">
+          <span class="countdown-value">{{ display.hh }}</span>
+          <span class="countdown-label">Hours</span>
+        </div>
+        <span class="countdown-sep" v-if="display.showHours">:</span>
+
+        <div class="countdown-unit" v-if="display.showMinutes">
+          <span class="countdown-value">{{ display.mm }}</span>
+          <span class="countdown-label">Min</span>
+        </div>
+        <span class="countdown-sep" v-if="display.showMinutes">:</span>
+
+        <div class="countdown-unit">
+          <span class="countdown-value">{{ display.ss }}</span>
+          <span class="countdown-label">Sec</span>
+        </div>
+
+        <template v-if="config.showMillis && !display.isFinal10">
+          <span class="countdown-sep">.</span>
+          <div class="countdown-unit ms-unit">
+            <span class="countdown-value">{{ display.ms2 }}</span>
+            <span class="countdown-label">cs</span>
+          </div>
+        </template>
+      </section>
+
+      <!-- Post-Zero Celebration State -->
+      <section v-else class="celebration-block" aria-live="polite">
+        <p v-if="config.subtitle" class="event-subtitle">{{ config.eventName }}</p>
+        <h1 class="celebration-headline">{{ config.celebrationText || 'Happy New Year!' }}</h1>
+        <div v-if="config.showCountUpAfterZero" class="elapsed-pill">
+          +{{ display.elapsedText }} since zero
+        </div>
+      </section>
+
+      <!-- Target Confirmation Pill -->
+      <div
+        v-if="config.showTargetPill && !isCleanBroadcast && !rehearsalActive"
+        class="target-pill"
+      >
+        <span>{{ guardrails.targetDateLabel }}</span>
+        <span class="dot">•</span>
+        <span class="mono-tag">{{ guardrails.target12hLabel }}</span>
+        <span class="dot">•</span>
+        <span class="mono-tag">{{ guardrails.tzOffsetLabel }}</span>
+      </div>
+    </main>
+
+    <!-- Standby Curtain (Host-Controlled Reveal) -->
+    <div v-if="standbyActive" class="standby-curtain">
+      <span class="standby-chip">Standby — Ready to Drop</span>
+      <img v-if="logoSrc" class="stage-logo" :src="logoSrc" :alt="config.eventName + ' logo'" />
+      <h1 class="event-name">{{ config.eventName || 'EveDrop Countdown' }}</h1>
+      <p class="standby-meta">
+        Target: <strong>{{ guardrails.summaryText }}</strong>
+        <template v-if="config.deliveryMode === 'facebook-live' && config.streamDelaySec !== 0">
+          <br />Facebook Live Offset active: screen hits 00:00:00 at {{ guardrails.dualStreamPreview?.screenZero12 }}.
+        </template>
+      </p>
+      <button type="button" class="btn-reveal" @click.stop="revealFromStandby()">
+        ▶ Start / Reveal Countdown
+      </button>
+      <button type="button" class="btn-reveal btn-reveal-secondary" @click.stop="openSettings('time')">
+        Check Time &amp; Settings
+      </button>
+    </div>
+
+    <!-- Floating Auto-Hiding HUD Toolbar -->
+    <nav
+      v-if="!presenterLocked"
+      class="hud-toolbar"
+      :class="{ 'hud-hidden': hudHidden && !settingsOpen && !standbyActive }"
+      aria-label="Stage controls"
+      @click.stop
+    >
+      <button type="button" class="hud-btn primary" @click="openSettings()" title="Settings (S)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="hud-text">Settings</span>
+      </button>
+
+      <button
+        type="button"
+        class="hud-btn"
+        :class="{ active: rehearsalActive }"
+        @click="rehearsalActive ? exitRehearsal() : startRehearsal(15)"
+        title="Test Last 15s (T)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span class="hud-text">{{ rehearsalActive ? 'Exit Test' : 'Test 15s' }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="hud-btn"
+        :class="{ active: standbyActive }"
+        @click="toggleStandby()"
+        title="Toggle Standby Curtain"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+        <span class="hud-text">Standby</span>
+      </button>
+
+      <button
+        type="button"
+        class="hud-btn"
+        :class="{ active: soundEnabled }"
+        @click="toggleSound()"
+        title="Toggle Sound Effects (M)"
+      >
+        <svg v-if="soundEnabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        <span class="hud-text">{{ soundEnabled ? 'Sound On' : 'Muted' }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="hud-btn"
+        :class="{ active: wakeLockActive }"
+        @click="toggleWakeLock()"
+        title="Keep Screen Awake"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <span class="hud-text">{{ wakeLockActive ? 'Awake' : 'Wake' }}</span>
+      </button>
+
+      <button type="button" class="hud-btn" @click="toggleFullscreen()" title="Fullscreen (F)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        <span class="hud-text">{{ isFullscreen ? 'Exit' : 'Full' }}</span>
+      </button>
+
+      <button type="button" class="hud-btn" @click="lockPresenter()" title="Lock accidental taps (L)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span class="hud-text">Lock</span>
+      </button>
+    </nav>
+
+    <!-- Presenter Unlock FAB -->
+    <button
+      v-if="presenterLocked"
+      type="button"
+      class="lock-fab"
+      @click.stop="unlockPresenter()"
+      title="Unlock stage controls"
+    >
+      🔓 Unlock
+    </button>
+
+    <!-- Toast Feedback -->
+    <div v-if="toastMessage" class="toast" role="status" aria-live="polite">
+      {{ toastMessage }}
+    </div>
+
+    <!-- Settings Native <dialog> Drawer -->
+    <dialog
+      id="settings-dialog"
+      class="settings-dialog"
+      @click="onDialogBackdropClick($event)"
+      @close="settingsOpen = false"
+    >
+      <div class="drawer-header">
+        <h2 class="drawer-title">
+          <img src="./icons/icon.svg" alt="" />
+          EveDrop Controls
+        </h2>
+        <button type="button" class="btn-icon" @click="closeSettings()" aria-label="Close settings">×</button>
+      </div>
+
+      <div class="drawer-tabs" role="tablist">
+        <button type="button" class="tab-btn" :class="{ active: activeTab === 'time' }" @click="activeTab = 'time'" role="tab">Time &amp; Safety</button>
+        <button type="button" class="tab-btn" :class="{ active: activeTab === 'style' }" @click="activeTab = 'style'" role="tab">Artwork</button>
+        <button type="button" class="tab-btn" :class="{ active: activeTab === 'prompt' }" @click="openPromptTab()" role="tab">AI Prompt</button>
+        <button type="button" class="tab-btn" :class="{ active: activeTab === 'saved' }" @click="activeTab = 'saved'" role="tab">Saved</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- ================= TAB 1: TIME & SAFETY ================= -->
+        <template v-if="activeTab === 'time'">
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Finish Time Target</span>
+              <span style="font-size:0.7rem;color:#94a3b8;text-transform:none;letter-spacing:0;">Always ticks live</span>
+            </h3>
+
+            <div class="chip-row">
+              <button type="button" class="chip" @click="applyQuickTarget('new-year')">Next New Year</button>
+              <button type="button" class="chip" @click="applyQuickTarget('tonight-mn')">Tonight's 12:00 AM</button>
+              <button type="button" class="chip" @click="applyQuickTarget('plus-5m')">+5 min</button>
+              <button type="button" class="chip" @click="applyQuickTarget('plus-1h')">+1 hour</button>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="target-date">Target Date</label>
+                <input
+                  id="target-date"
+                  type="date"
+                  :value="config.targetDate"
+                  @input="updateField('targetDate', $event.target.value)"
+                />
+              </div>
+              <div class="field">
+                <label for="target-time">
+                  <span>Finish Time (24h)</span>
+                  <span style="color:#fde68a;font-variant-numeric:tabular-nums;">{{ guardrails.target12hLabel }}</span>
+                </label>
+                <input
+                  id="target-time"
+                  type="time"
+                  step="1"
+                  :value="config.targetTime"
+                  @input="updateField('targetTime', normalizeTimeInput($event.target.value))"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="target-tz">
+                <span>Timezone (IANA)</span>
+                <button type="button" class="chip" style="padding:2px 8px;font-size:0.7rem;" @click="useLocalTimeZone()">Use Local</button>
+              </label>
+              <select
+                id="target-tz"
+                :value="config.timeZone"
+                @change="updateField('timeZone', $event.target.value)"
+              >
+                <option v-for="tz in timeZones" :key="tz" :value="tz">{{ tz }}</option>
+              </select>
+            </div>
+
+            <!-- Plain-English Confirmation Banner -->
+            <div class="guardrail-summary">
+              <strong>Confirmed Finish:</strong> {{ guardrails.summaryText }}
+              <br />
+              <span style="font-size:0.75rem;opacity:0.86;">24h: {{ guardrails.target24hLabel }} · 12h: {{ guardrails.target12hLabel }} · {{ config.timeZone }}</span>
+            </div>
+
+            <!-- Side-by-side TZ Comparison -->
+            <div v-if="guardrails.tzComparison" class="alert-card info">
+              <span class="alert-title">Timezone Side-by-Side</span>
+              <span><strong>Target ({{ guardrails.tzComparison.targetTz }}):</strong> {{ guardrails.tzComparison.targetText }}</span>
+              <span><strong>Your Device ({{ guardrails.tzComparison.localTz }}):</strong> {{ guardrails.tzComparison.localText }}</span>
+            </div>
+
+            <!-- Guardrail Alert Cards -->
+            <div
+              v-for="alert in guardrails.alerts"
+              :key="alert.id"
+              class="alert-card"
+              :class="alert.severity"
+            >
+              <span class="alert-title">⚠ {{ alert.title }}</span>
+              <span>{{ alert.message }}</span>
+              <div v-if="alert.fixAction">
+                <button type="button" class="btn sm accent" @click="applyGuardrailFix(alert.fixAction)">
+                  {{ alert.fixLabel }}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Facebook Live Stream Delay Compensation -->
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Delivery Mode &amp; FB Live Offset</span>
+            </h3>
+
+            <div class="segmented" role="group" aria-label="Delivery mode">
+              <button
+                type="button"
+                :class="{ active: config.deliveryMode === 'in-person' }"
+                @click="setDeliveryMode('in-person')"
+              >
+                In-Person (0s)
+              </button>
+              <button
+                type="button"
+                :class="{ active: config.deliveryMode === 'facebook-live' }"
+                @click="setDeliveryMode('facebook-live')"
+              >
+                Facebook Live (15s avg)
+              </button>
+            </div>
+
+            <template v-if="config.deliveryMode === 'facebook-live'">
+              <p class="field-hint">
+                Facebook Live typically lags <strong>10–20 seconds</strong> behind real time (default <strong>15s</strong>). A positive delay fires on-screen <strong>00:00:00 earlier</strong> so viewers celebrate right on time!
+              </p>
+
+              <div class="chip-row">
+                <button
+                  v-for="preset in fbPresets"
+                  :key="preset.sec"
+                  type="button"
+                  class="chip"
+                  :class="{ active: config.streamDelaySec === preset.sec }"
+                  @click="updateStreamDelay(preset.sec)"
+                >
+                  {{ preset.label }}
+                </button>
+              </div>
+
+              <div class="field">
+                <label for="stream-delay-range">
+                  <span>Custom Offset (±120s)</span>
+                  <span style="color:#fde68a;font-variant-numeric:tabular-nums;">{{ config.streamDelaySec }}s</span>
+                </label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input
+                    id="stream-delay-range"
+                    type="range"
+                    min="-120"
+                    max="120"
+                    step="1"
+                    :value="config.streamDelaySec"
+                    @input="updateStreamDelay($event.target.value)"
+                  />
+                  <input
+                    type="number"
+                    min="-120"
+                    max="120"
+                    style="width:78px;"
+                    :value="config.streamDelaySec"
+                    @change="updateStreamDelay($event.target.value)"
+                  />
+                </div>
+              </div>
+
+              <div v-if="guardrails.dualStreamPreview" class="dual-clock-box">
+                <div class="dual-clock-grid">
+                  <div class="dual-clock-cell">
+                    <small>Your Screen 00:00:00</small>
+                    <strong>{{ guardrails.dualStreamPreview.screenZero12 }}</strong>
+                  </div>
+                  <span style="color:#93c5fd;font-weight:700;">→</span>
+                  <div class="dual-clock-cell">
+                    <small>FB Live Viewers See 0</small>
+                    <strong>{{ guardrails.dualStreamPreview.viewerZero12 }}</strong>
+                  </div>
+                </div>
+                <p class="field-hint" style="color:#dbeafe;margin:0;">{{ guardrails.dualStreamPreview.summary }}</p>
+              </div>
+
+              <label class="switch-row">
+                <span>Clean Broadcast Mode (hide pills &amp; warnings on stage for OBS/capture)</span>
+                <input
+                  type="checkbox"
+                  :checked="config.cleanBroadcast"
+                  @change="updateField('cleanBroadcast', $event.target.checked)"
+                />
+              </label>
+            </template>
+          </section>
+
+          <!-- Network Time & Clock Drift Sync -->
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Device Clock Accuracy</span>
+              <span v-if="driftState.checked" :class="Math.abs(driftState.driftMs) >= 1500 ? 'status-pill-warn' : 'status-pill-ok'">
+                {{ driftState.ok ? ((driftState.driftMs / 1000).toFixed(2) + 's drift') : 'Offline' }}
+              </span>
+            </h3>
+            <p class="field-hint">
+              Checks your device clock against network time (time.now → Cloudflare edge → Host HTTP Date). Falls back cleanly to your local clock when offline.
+            </p>
+            <div class="status-line">
+              <span>{{ driftState.statusText }}</span>
+              <button type="button" class="btn sm" @click="runClockSync()" :disabled="driftState.loading">
+                {{ driftState.loading ? 'Checking...' : 'Verify Clock' }}
+              </button>
+            </div>
+            <label class="switch-row">
+              <span>Compensate countdown with Network Time</span>
+              <input
+                type="checkbox"
+                :checked="config.useNetworkTime"
+                @change="updateField('useNetworkTime', $event.target.checked)"
+              />
+            </label>
+          </section>
+        </template>
+
+        <!-- ================= TAB 2: ARTWORK & STYLE ================= -->
+        <template v-if="activeTab === 'style'">
+          <section class="section-card">
+            <h3 class="section-heading">Theme Presets</h3>
+            <div class="theme-grid">
+              <button
+                v-for="t in themes"
+                :key="t.id"
+                type="button"
+                class="theme-card"
+                :class="{ active: config.themeId === t.id }"
+                @click="applyTheme(t.id)"
+              >
+                <span class="theme-swatch" :style="{ background: t.swatch }"></span>
+                <span>
+                  <strong>{{ t.shortName }}</strong>
+                  <span>{{ t.description }}</span>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Event Copy</h3>
+            <div class="field">
+              <label for="event-name">Event Name</label>
+              <input
+                id="event-name"
+                type="text"
+                :value="config.eventName"
+                @input="updateField('eventName', $event.target.value)"
+              />
+            </div>
+            <div class="field">
+              <label for="event-subtitle">Subtitle</label>
+              <input
+                id="event-subtitle"
+                type="text"
+                placeholder="e.g., Countdown to Midnight"
+                :value="config.subtitle"
+                @input="updateField('subtitle', $event.target.value)"
+              />
+            </div>
+            <div class="field">
+              <label for="celebration-text">Celebration Headline (at 00:00:00)</label>
+              <input
+                id="celebration-text"
+                type="text"
+                placeholder="e.g., Happy New Year 2027!"
+                :value="config.celebrationText"
+                @input="updateField('celebrationText', $event.target.value)"
+              />
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Background Image (Local-First)</span>
+            </h3>
+            <p class="field-hint">
+              Uploaded images are saved privately inside this browser (IndexedDB) for instant offline GitHub Pages playback — no server needed.
+            </p>
+            <div class="chip-row">
+              <label class="btn sm accent file-btn-label">
+                Upload Background
+                <input type="file" accept="image/*" @change="onUploadBackground($event)" />
+              </label>
+              <button v-if="bgObjectUrl || config.bgImageUrl" type="button" class="btn sm danger" @click="clearBackground()">
+                Clear Image
+              </button>
+            </div>
+            <button type="button" class="btn sm btn-ai-shortcut" @click="openPromptTab()">
+              Need a background? Build AI Prompt ✨
+            </button>
+
+            <div class="field">
+              <label for="bg-url">Or Remote HTTPS Image URL</label>
+              <input
+                id="bg-url"
+                type="url"
+                placeholder="https://example.com/fireworks.jpg"
+                :value="config.bgImageUrl"
+                @input="updateField('bgImageUrl', $event.target.value)"
+              />
+              <span v-if="bgUrlError" class="status-pill-warn" style="font-size:0.74rem;">
+                Could not load that image URL (check HTTPS/CORS or offline state).
+              </span>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="bg-fit">Image Fit</label>
+                <select id="bg-fit" :value="config.bgFit" @change="updateField('bgFit', $event.target.value)">
+                  <option value="cover">Cover (Fill Screen)</option>
+                  <option value="contain">Contain (Show Whole)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="bg-pos">Focal Position</label>
+                <select id="bg-pos" :value="config.bgPosition" @change="updateField('bgPosition', $event.target.value)">
+                  <option value="center center">Center</option>
+                  <option value="top center">Top</option>
+                  <option value="bottom center">Bottom</option>
+                  <option value="left center">Left</option>
+                  <option value="right center">Right</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="bg-blur"><span>Blur</span><span>{{ config.bgBlur }}px</span></label>
+              <input id="bg-blur" type="range" min="0" max="24" step="1" :value="config.bgBlur" @input="updateNumeric('bgBlur', $event.target.value)" />
+            </div>
+
+            <div class="field">
+              <label for="bg-dim"><span>Contrast Dim Scrim</span><span>{{ Math.round(config.bgDim * 100) }}%</span></label>
+              <input id="bg-dim" type="range" min="0" max="0.85" step="0.01" :value="config.bgDim" @input="updateNumeric('bgDim', $event.target.value)" />
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Optional Event Logo / Artwork</h3>
+            <div class="chip-row">
+              <label class="btn sm file-btn-label">
+                Upload Logo (PNG / SVG)
+                <input type="file" accept="image/*" @change="onUploadLogo($event)" />
+              </label>
+              <button v-if="logoSrc" type="button" class="btn sm danger" @click="clearLogo()">
+                Remove Logo
+              </button>
+            </div>
+            <div class="field" v-if="logoSrc">
+              <label for="logo-size"><span>Logo Height</span><span>{{ config.logoSize }}px</span></label>
+              <input id="logo-size" type="range" min="40" max="200" step="2" :value="config.logoSize" @input="updateNumeric('logoSize', $event.target.value)" />
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Typography, Colors &amp; Display</h3>
+            <div class="field">
+              <label for="font-select">Font Pairing</label>
+              <select id="font-select" :value="config.fontId" @change="updateField('fontId', $event.target.value)">
+                <option v-for="f in fonts" :key="f.id" :value="f.id">{{ f.label }}</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label>Primary Text</label>
+                <div class="color-input-wrap">
+                  <input type="color" :value="config.textColor" @input="updateField('textColor', $event.target.value)" />
+                  <input type="text" :value="config.textColor" @input="updateField('textColor', $event.target.value)" />
+                </div>
+              </div>
+              <div class="field">
+                <label>Accent Color</label>
+                <div class="color-input-wrap">
+                  <input type="color" :value="config.accentColor" @input="updateField('accentColor', $event.target.value)" />
+                  <input type="text" :value="config.accentColor" @input="updateField('accentColor', $event.target.value)" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Stage Vertical Alignment</label>
+              <div class="segmented">
+                <button type="button" :class="{ active: config.layoutAlign === 'center' }" @click="updateField('layoutAlign', 'center')">Center</button>
+                <button type="button" :class="{ active: config.layoutAlign === 'bottom' }" @click="updateField('layoutAlign', 'bottom')">Lower Third</button>
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <span>Auto-hide zero Days / Hours</span>
+              <input type="checkbox" :checked="config.autoHideZeroUnits" @change="updateField('autoHideZeroUnits', $event.target.checked)" />
+            </label>
+            <label class="switch-row">
+              <span>Show centiseconds (.00)</span>
+              <input type="checkbox" :checked="config.showMillis" @change="updateField('showMillis', $event.target.checked)" />
+            </label>
+            <label class="switch-row">
+              <span>Show target date &amp; timezone pill</span>
+              <input type="checkbox" :checked="config.showTargetPill" @change="updateField('showTargetPill', $event.target.checked)" />
+            </label>
+            <label class="switch-row">
+              <span>Show live current clock badge</span>
+              <input type="checkbox" :checked="config.showLiveClock" @change="updateField('showLiveClock', $event.target.checked)" />
+            </label>
+            <label class="switch-row">
+              <span>Show elapsed count-up after zero</span>
+              <input type="checkbox" :checked="config.showCountUpAfterZero" @change="updateField('showCountUpAfterZero', $event.target.checked)" />
+            </label>
+          </section>
+        </template>
+
+        <!-- ================= TAB 3: AI PROMPT STUDIO ================= -->
+        <template v-if="activeTab === 'prompt'">
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Recommended Aspect Ratio</span>
+            </h3>
+            <div class="aspect-banner">
+              <span>
+                Detected screen: <strong>{{ deviceAspect.label }}</strong>
+              </span>
+              <span style="color:#7dd3fc;font-weight:700;">Use: {{ resolvedPromptAspect }}</span>
+            </div>
+            <div class="chip-row">
+              <button
+                v-for="ap in aspectPresets"
+                :key="ap.id"
+                type="button"
+                class="chip"
+                :class="{ active: promptConfig.aspectPreset === ap.id }"
+                @click="updatePromptField('aspectPreset', ap.id)"
+              >
+                {{ ap.label }}
+              </button>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Scene Details &amp; Art Style</h3>
+            <div class="field">
+              <label for="prompt-specifics">Your Specifics (optional)</label>
+              <textarea
+                id="prompt-specifics"
+                placeholder="e.g., Manila Bay skyline with golden fireworks over the water, floating lanterns, cozy luxury rooftop celebration..."
+                :value="promptConfig.specifics"
+                @input="updatePromptField('specifics', $event.target.value)"
+              ></textarea>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Art Style</span>
+              <div class="chip-row">
+                <button
+                  v-for="st in artStyles"
+                  :key="st.id"
+                  type="button"
+                  class="chip"
+                  :class="{ active: promptConfig.styleId === st.id }"
+                  @click="updatePromptField('styleId', st.id)"
+                >
+                  {{ st.label }}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Attach &amp; Merge Additional Image(s)</h3>
+            <label class="switch-row">
+              <span>I will attach reference photo(s) / logo(s) in my AI tool</span>
+              <input
+                type="checkbox"
+                :checked="promptConfig.attachEnabled"
+                @change="updatePromptField('attachEnabled', $event.target.checked)"
+              />
+            </label>
+
+            <template v-if="promptConfig.attachEnabled">
+              <div class="field">
+                <span class="field-label">How many images will you attach?</span>
+                <div class="chip-row">
+                  <button type="button" class="chip" :class="{ active: promptConfig.attachCount === '1' }" @click="updatePromptField('attachCount', '1')">1 image</button>
+                  <button type="button" class="chip" :class="{ active: promptConfig.attachCount === '2' }" @click="updatePromptField('attachCount', '2')">2 images</button>
+                  <button type="button" class="chip" :class="{ active: promptConfig.attachCount === '3+' }" @click="updatePromptField('attachCount', '3+')">3+ images</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <span class="field-label">How should the AI combine / merge them?</span>
+                <label
+                  v-for="role in attachRoles"
+                  :key="role.id"
+                  class="switch-row"
+                  style="font-size:0.8rem;"
+                >
+                  <span>{{ role.label }}</span>
+                  <input
+                    type="checkbox"
+                    :checked="promptConfig.attachRoles.includes(role.id)"
+                    @change="toggleAttachRole(role.id)"
+                  />
+                </label>
+              </div>
+
+              <div class="field">
+                <label for="prompt-attach-notes">Custom Merge / Placement Notes</label>
+                <textarea
+                  id="prompt-attach-notes"
+                  style="min-height:60px;"
+                  placeholder="e.g., Put our family photo on the bottom-left and blend our company emblem softly at the top center..."
+                  :value="promptConfig.attachNotes"
+                  @input="updatePromptField('attachNotes', $event.target.value)"
+                ></textarea>
+              </div>
+            </template>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">
+              <span>Copy-Pastable Prompt</span>
+              <span v-if="promptCopied" class="status-pill-ok">Copied ✓</span>
+            </h3>
+
+            <label class="switch-row">
+              <span>No text / numbers / clocks in image (recommended!)</span>
+              <input
+                type="checkbox"
+                :checked="promptConfig.noTextInImage"
+                @change="updatePromptField('noTextInImage', $event.target.checked)"
+              />
+            </label>
+            <label class="switch-row">
+              <span>Append Midjourney flags (<code>--ar</code>, <code>--no</code>)</span>
+              <input
+                type="checkbox"
+                :checked="promptConfig.midjourneyFlags"
+                @change="updatePromptField('midjourneyFlags', $event.target.checked)"
+              />
+            </label>
+
+            <textarea
+              id="prompt-output"
+              class="prompt-output"
+              readonly
+              :value="generatedPrompt"
+              @focus="$event.target.select()"
+            ></textarea>
+
+            <div class="field-row">
+              <button type="button" class="btn accent" @click="copyGeneratedPrompt()">
+                {{ promptCopied ? 'Copied to Clipboard ✓' : 'Copy Prompt' }}
+              </button>
+              <button type="button" class="btn" @click="activeTab = 'style'">
+                Upload Result →
+              </button>
+            </div>
+            <p class="field-hint">
+              1. Copy this prompt · 2. Paste in Gemini / ChatGPT / Midjourney (attach any photos/logos) · 3. Download the image and upload it under <strong>Artwork</strong>.
+            </p>
+          </section>
+        </template>
+
+        <!-- ================= TAB 4: SAVED & BACKUP ================= -->
+        <template v-if="activeTab === 'saved'">
+          <section class="section-card">
+            <h3 class="section-heading">Saved Event Presets</h3>
+            <div style="display:flex;gap:8px;">
+              <input
+                type="text"
+                placeholder="Preset name (e.g. Rooftop NYE)"
+                :value="newPresetName"
+                @input="newPresetName = $event.target.value"
+              />
+              <button type="button" class="btn accent" @click="saveCurrentPreset()">Save</button>
+            </div>
+
+            <div v-if="savedEvents.length === 0" class="field-hint">
+              No saved presets yet. Save your current event setup for quick switching later.
+            </div>
+
+            <div v-for="item in savedEvents" :key="item.id" class="saved-item">
+              <div class="saved-item-info">
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.config.targetDate }} · {{ item.config.targetTime }} · {{ item.config.timeZone }}</small>
+              </div>
+              <button type="button" class="btn sm" @click="loadSavedPreset(item)">Load</button>
+              <button type="button" class="btn sm danger" @click="deleteSavedPreset(item.id)">×</button>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Portable Backup (Desktop ↔ Phone)</h3>
+            <p class="field-hint">
+              Transfer your complete event config, colors, and uploaded background/logo between devices as a single <code>.json</code> file.
+            </p>
+            <label class="switch-row">
+              <span>Bundle uploaded images inside JSON backup</span>
+              <input
+                type="checkbox"
+                :checked="exportIncludeImages"
+                @change="exportIncludeImages = $event.target.checked"
+              />
+            </label>
+            <div class="field-row">
+              <button type="button" class="btn accent" @click="onExportJson()">Export JSON</button>
+              <label class="btn file-btn-label">
+                Import JSON
+                <input type="file" accept=".json,application/json" @change="onImportJson($event)" />
+              </label>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Install App (PWA &amp; Fullscreen)</h3>
+            <p class="field-hint">
+              {{ pwaInstallHint }}
+            </p>
+            <button v-if="canInstallPwa" type="button" class="btn accent" @click="promptInstallPwa()">
+              Install EveDrop App
+            </button>
+            <div class="status-line">
+              <span>Offline Service Worker</span>
+              <span :class="swReady ? 'status-pill-ok' : ''">{{ swReady ? 'Active (Offline Ready)' : 'Registering...' }}</span>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Reset</h3>
+            <button type="button" class="btn danger" @click="resetAllDefaults()">
+              Reset to Next New Year Defaults
+            </button>
+          </section>
+        </template>
+      </div>
+    </dialog>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

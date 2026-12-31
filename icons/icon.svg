@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#182342" />
+      <stop offset="60%" stop-color="#0b1020" />
+      <stop offset="100%" stop-color="#050811" />
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe799" />
+      <stop offset="50%" stop-color="#f5c451" />
+      <stop offset="100%" stop-color="#c98e1e" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f5c451" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#f5c451" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="264" r="168" fill="none" stroke="url(#gold)" stroke-width="10" stroke-opacity="0.32" />
+  <circle cx="256" cy="264" r="142" fill="none" stroke="url(#gold)" stroke-width="14" />
+  <!-- Hour tick marks -->
+  <g stroke="url(#gold)" stroke-linecap="round" stroke-width="8">
+    <line x1="256" y1="146" x2="256" y2="164" stroke-opacity="0.9" />
+    <line x1="374" y1="264" x2="356" y2="264" stroke-opacity="0.7" />
+    <line x1="256" y1="382" x2="256" y2="364" stroke-opacity="0.7" />
+    <line x1="138" y1="264" x2="156" y2="264" stroke-opacity="0.7" />
+  </g>
+  <!-- Clock hands approaching midnight -->
+  <g stroke="url(#gold)" stroke-linecap="round">
+    <line x1="256" y1="264" x2="256" y2="180" stroke-width="12" />
+    <line x1="256" y1="264" x2="232" y2="168" stroke-width="8" stroke-opacity="0.92" />
+  </g>
+  <circle cx="256" cy="264" r="14" fill="#ffe799" />
+  <!-- 4-point midnight sparkle star -->
+  <circle cx="256" cy="116" r="46" fill="url(#glow)" />
+  <path d="M256 64 L267 105 L308 116 L267 127 L256 168 L245 127 L204 116 L245 105 Z" fill="url(#gold)" />
+</svg>
