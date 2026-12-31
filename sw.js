@@ -1,13 +1,13 @@
-const CACHE_NAME = 'evedrop-shell-v6';
+const CACHE_NAME = 'evedrop-shell-v7';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
-  './css/styles.css?v=6',
+  './css/styles.css?v=7',
   './vendor/petite-vue.es.js',
   './js/app.js',
-  './js/app.js?v=6',
+  './js/app.js?v=7',
   './js/keep-awake.js',
   './js/time-engine.js',
   './js/storage.js',

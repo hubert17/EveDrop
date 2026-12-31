@@ -408,11 +408,12 @@ const state = reactive({
       if (celebrationCtrl) celebrationCtrl.stop();
     }
 
-    const parts = formatDurationParts(remainingMs);
     const totalSecondsCeil = Math.ceil(remainingMs / 1000);
     const isFinal15 = totalSecondsCeil <= 15 && totalSecondsCeil >= 10;
     const isFinal10 = totalSecondsCeil <= 10;
     const isFinal9 = totalSecondsCeil <= 9 && totalSecondsCeil >= 1;
+    const cardMs = (this.config.showMillis && !isFinal15) ? remainingMs : totalSecondsCeil * 1000;
+    const parts = formatDurationParts(cardMs);
     const soloDigit = String(Math.min(9, Math.max(1, totalSecondsCeil)));
     const tickParity = totalSecondsCeil % 2;
 
