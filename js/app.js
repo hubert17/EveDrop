@@ -1,5 +1,14 @@
 import { createApp, reactive } from '../vendor/petite-vue.es.js';
-import { THEMES, FONT_PAIRINGS, getThemeById, getFontById } from './themes.js';
+import {
+  THEMES,
+  FONT_PAIRINGS,
+  ANIMATION_VIBES,
+  EVENT_TYPES,
+  getThemeById,
+  getFontById,
+  getVibeById,
+  getEventTypeById,
+} from './themes.js';
 import {
   FB_LIVE_DEFAULT_DELAY_SEC,
   FB_LIVE_PRESETS,
@@ -43,6 +52,7 @@ let keepAwakeEngine = null;
 let deferredInstallPrompt = null;
 let hudTimer = null;
 let toastTimer = null;
+let flashTimer = null;
 let tickInterval = null;
 let lastTickSecond = null;
 let hasCelebratedReal = false;
@@ -50,14 +60,36 @@ let hasCelebratedRehearsal = false;
 let bgBlobUrl = null;
 let logoBlobUrl = null;
 
+function migrateLegacyCelebration(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  if (typeof cfg.celebrationHero === 'string' && cfg.celebrationHero.trim().length > 0) {
+    return cfg;
+  }
+  const legacy = typeof cfg.celebrationText === 'string' ? cfg.celebrationText.trim() : '';
+  if (!legacy) return cfg;
+  const match = /^(.+?)\s+(\d{4}!*)$/.exec(legacy);
+  if (match) {
+    cfg.celebrationKicker = match[1].replace(/[!,.\s]+$/, '');
+    cfg.celebrationHero = match[2].replace(/!+$/, '');
+  } else {
+    cfg.celebrationKicker = '';
+    cfg.celebrationHero = legacy;
+  }
+  return cfg;
+}
+
 function createDefaultConfig() {
   const localTz = getLocalTimeZone();
   const defNy = getDefaultNewYearTarget(Date.now(), localTz);
   const theme = THEMES[0];
   return {
+    eventType: defNy.eventType || 'new-year',
     eventName: defNy.eventName,
     subtitle: defNy.subtitle,
+    celebrationKicker: defNy.celebrationKicker || 'Happy New Year',
+    celebrationHero: defNy.celebrationHero || String(new Date().getFullYear() + 1),
     celebrationText: defNy.celebrationText,
+    animationVibe: 'super-flash-boomerang',
     targetDate: defNy.dateStr,
     targetTime: defNy.timeStr,
     timeZone: localTz,
@@ -103,10 +135,10 @@ function createDefaultPromptConfig() {
 }
 
 const persisted = loadState();
-const initialConfig = {
+const initialConfig = migrateLegacyCelebration({
   ...createDefaultConfig(),
   ...(persisted && persisted.config ? persisted.config : {}),
-};
+});
 const initialPromptConfig = {
   ...createDefaultPromptConfig(),
   ...(persisted && persisted.promptConfig ? persisted.promptConfig : {}),
@@ -122,6 +154,8 @@ const state = reactive({
   // Static catalogs
   themes: THEMES,
   fonts: FONT_PAIRINGS,
+  eventTypes: EVENT_TYPES,
+  animationVibes: ANIMATION_VIBES,
   timeZones: getSupportedTimeZones(),
   fbPresets: FB_LIVE_PRESETS,
   aspectPresets: ASPECT_PRESETS,
@@ -176,7 +210,12 @@ const state = reactive({
     showDays: true,
     showHours: true,
     showMinutes: true,
+    isFinal15: false,
     isFinal10: false,
+    isFinal9: false,
+    soloDigit: '9',
+    tickParity: 0,
+    flashBurstActive: false,
     isZeroReached: false,
     elapsedText: '00:00:00',
     liveNowText: '',
@@ -205,6 +244,14 @@ const state = reactive({
 
   get activeFont() {
     return getFontById(this.config.fontId);
+  },
+
+  get activeVibe() {
+    return getVibeById(this.config.animationVibe);
+  },
+
+  get isHeroLong() {
+    return (this.config.celebrationHero || '').trim().length > 8;
   },
 
   get effectiveBgSrc() {
@@ -301,6 +348,7 @@ const state = reactive({
       timeStr: this.config.targetTime,
       timeZone: this.config.timeZone,
       eventName: this.config.eventName,
+      eventType: this.config.eventType || 'new-year',
       deliveryMode: this.config.deliveryMode,
       streamDelaySec: this.config.streamDelaySec,
       nowUtcMs: this.getNowUtcMs(),
@@ -328,7 +376,9 @@ const state = reactive({
     if (remainingMs <= 0) {
       if (!this.display.isZeroReached) {
         this.display.isZeroReached = true;
+        this.display.isFinal15 = false;
         this.display.isFinal10 = false;
+        this.display.isFinal9 = false;
         this.display.dd = '00';
         this.display.hh = '00';
         this.display.mm = '00';
@@ -354,12 +404,17 @@ const state = reactive({
     // Still counting down
     if (this.display.isZeroReached) {
       this.display.isZeroReached = false;
+      this.display.flashBurstActive = false;
       if (celebrationCtrl) celebrationCtrl.stop();
     }
 
     const parts = formatDurationParts(remainingMs);
     const totalSecondsCeil = Math.ceil(remainingMs / 1000);
+    const isFinal15 = totalSecondsCeil <= 15 && totalSecondsCeil >= 10;
     const isFinal10 = totalSecondsCeil <= 10;
+    const isFinal9 = totalSecondsCeil <= 9 && totalSecondsCeil >= 1;
+    const soloDigit = String(Math.min(9, Math.max(1, totalSecondsCeil)));
+    const tickParity = totalSecondsCeil % 2;
 
     if (this.display.dd !== parts.dd) this.display.dd = parts.dd;
     if (this.display.hh !== parts.hh) this.display.hh = parts.hh;
@@ -375,7 +430,11 @@ const state = reactive({
     if (this.display.showDays !== showDays) this.display.showDays = showDays;
     if (this.display.showHours !== showHours) this.display.showHours = showHours;
     if (this.display.showMinutes !== showMinutes) this.display.showMinutes = showMinutes;
+    if (this.display.isFinal15 !== isFinal15) this.display.isFinal15 = isFinal15;
     if (this.display.isFinal10 !== isFinal10) this.display.isFinal10 = isFinal10;
+    if (this.display.isFinal9 !== isFinal9) this.display.isFinal9 = isFinal9;
+    if (this.display.soloDigit !== soloDigit) this.display.soloDigit = soloDigit;
+    if (this.display.tickParity !== tickParity) this.display.tickParity = tickParity;
 
     // Audio ticks during final 10 seconds
     if (isFinal10 && totalSecondsCeil !== lastTickSecond) {
@@ -389,9 +448,20 @@ const state = reactive({
   },
 
   triggerCelebration() {
+    const vibe = this.activeVibe;
+    if (vibe.flashBloom) {
+      this.display.flashBurstActive = false;
+      if (flashTimer) clearTimeout(flashTimer);
+      requestAnimationFrame(() => {
+        this.display.flashBurstActive = true;
+        flashTimer = setTimeout(() => {
+          this.display.flashBurstActive = false;
+        }, 760);
+      });
+    }
     if (celebrationCtrl) {
       celebrationCtrl.setPalette(this.activeTheme.confettiPalette);
-      celebrationCtrl.start(true);
+      celebrationCtrl.start(true, vibe.canvasMode || 'fireworks');
     }
     if (this.soundEnabled) {
       soundEngine.playCelebration();
@@ -714,6 +784,7 @@ const state = reactive({
     hasCelebratedRehearsal = false;
     lastTickSecond = null;
     this.display.isZeroReached = false;
+    this.display.flashBurstActive = false;
     if (celebrationCtrl) celebrationCtrl.stop();
     this.rehearsalEndUtcMs = this.getNowUtcMs() + seconds * 1000;
     this.updateTick();
@@ -724,12 +795,40 @@ const state = reactive({
     this.rehearsalActive = false;
     this.rehearsalEndUtcMs = 0;
     lastTickSecond = null;
+    this.display.flashBurstActive = false;
+    this.display.isFinal15 = false;
+    this.display.isFinal9 = false;
     if (celebrationCtrl) celebrationCtrl.stop();
     this.recomputeGuardrails();
     this.display.isZeroReached = this.guardrails.effectiveRemainingMs <= 0;
     if (this.display.isZeroReached) hasCelebratedReal = true;
     this.updateTick();
     this.showToast('Exited rehearsal — back to real target');
+  },
+
+  applyEventType(typeId) {
+    const preset = getEventTypeById(typeId);
+    this.config.eventType = preset.id;
+    if (preset.id === 'new-year') {
+      const ny = getDefaultNewYearTarget(this.getNowUtcMs(), this.config.timeZone);
+      this.config.eventName = ny.eventName;
+      this.config.subtitle = ny.subtitle;
+      this.config.celebrationKicker = ny.celebrationKicker;
+      this.config.celebrationHero = ny.celebrationHero;
+      this.config.celebrationText = ny.celebrationText;
+      this.config.animationVibe = preset.vibeId;
+    } else if (preset.copy) {
+      this.config.eventName = preset.copy.eventName;
+      this.config.subtitle = preset.copy.subtitle;
+      this.config.celebrationKicker = preset.copy.celebrationKicker;
+      this.config.celebrationHero = preset.copy.celebrationHero;
+      this.config.celebrationText = `${preset.copy.celebrationKicker} ${preset.copy.celebrationHero}`.trim();
+      if (preset.vibeId) this.config.animationVibe = preset.vibeId;
+    }
+    this.recomputeGuardrails();
+    this.updateTick();
+    this.persist();
+    this.showToast(`Applied ${preset.label} preset`);
   },
 
   // ---------- Config Updates ----------
@@ -768,10 +867,13 @@ const state = reactive({
     const tz = this.config.timeZone;
     if (preset === 'new-year') {
       const ny = getDefaultNewYearTarget(now, tz);
+      this.config.eventType = 'new-year';
       this.config.targetDate = ny.dateStr;
       this.config.targetTime = ny.timeStr;
       this.config.eventName = ny.eventName;
       this.config.subtitle = ny.subtitle;
+      this.config.celebrationKicker = ny.celebrationKicker;
+      this.config.celebrationHero = ny.celebrationHero;
       this.config.celebrationText = ny.celebrationText;
     } else if (preset === 'tonight-mn') {
       const mn = getTonightMidnightTarget(now, tz);
@@ -1083,7 +1185,7 @@ const state = reactive({
 
   loadSavedPreset(item) {
     if (!item || !item.config) return;
-    this.config = { ...createDefaultConfig(), ...item.config };
+    this.config = migrateLegacyCelebration({ ...createDefaultConfig(), ...item.config });
     hasCelebratedReal = false;
     if (celebrationCtrl) celebrationCtrl.setPalette(this.activeTheme.confettiPalette);
     this.recomputeGuardrails();
@@ -1112,7 +1214,7 @@ const state = reactive({
     try {
       const text = await file.text();
       const result = await importBundle(text);
-      this.config = { ...createDefaultConfig(), ...result.config };
+      this.config = migrateLegacyCelebration({ ...createDefaultConfig(), ...result.config });
       if (result.importedBackground || result.importedLogo) {
         await this.restoreIndexedDbAssets();
       }

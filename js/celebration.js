@@ -3,6 +3,8 @@ export class CelebrationCanvas {
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.running = false;
+    this.continuous = false;
+    this.mode = 'fireworks';
     this.rafId = null;
     this.lastFrameTime = 0;
     this.nextLaunchAt = 0;
@@ -80,20 +82,44 @@ export class CelebrationCanvas {
     });
   }
 
-  seedConfetti(count = 72) {
+  seedConfetti(count = 72, slowGold = false) {
     this.confetti = [];
+    const goldPalette = ['#fde68a', '#f5c451', '#fef3c7', '#fbbf24', '#ffffff'];
     for (let i = 0; i < count; i++) {
       this.confetti.push({
         x: Math.random() * this.width,
-        y: -Math.random() * this.height * 0.8,
-        w: 6 + Math.random() * 7,
-        h: 4 + Math.random() * 5,
-        vy: 1.2 + Math.random() * 2.2,
-        vx: (Math.random() - 0.5) * 1.4,
+        y: -Math.random() * this.height * 0.9,
+        w: slowGold ? (4 + Math.random() * 6) : (6 + Math.random() * 8),
+        h: slowGold ? (3 + Math.random() * 4) : (4 + Math.random() * 6),
+        vy: slowGold ? (0.65 + Math.random() * 1.15) : (1.5 + Math.random() * 2.8),
+        vx: slowGold ? ((Math.random() - 0.5) * 0.7) : ((Math.random() - 0.5) * 1.8),
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.14,
+        vrot: slowGold ? ((Math.random() - 0.5) * 0.06) : ((Math.random() - 0.5) * 0.16),
+        color: slowGold ? goldPalette[Math.floor(Math.random() * goldPalette.length)] : this.randomColor(),
+        alpha: slowGold ? (0.55 + Math.random() * 0.35) : 0.92,
+      });
+    }
+  }
+
+  seedConfettiCannon() {
+    this.seedConfetti(125, false);
+    // Launch angled celebratory ribbons from lower left & right corners
+    for (let i = 0; i < 42; i++) {
+      const fromLeft = i % 2 === 0;
+      const angle = fromLeft
+        ? (-Math.PI / 3 + (Math.random() - 0.5) * 0.55)
+        : (-2 * Math.PI / 3 + (Math.random() - 0.5) * 0.55);
+      const speed = 7 + Math.random() * 7;
+      this.particles.push({
+        x: fromLeft ? 20 : this.width - 20,
+        y: this.height - 20,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alpha: 1,
+        decay: 0.007 + Math.random() * 0.008,
+        size: 3 + Math.random() * 3.5,
         color: this.randomColor(),
-        alpha: 0.9,
+        gravity: 0.12,
       });
     }
   }
@@ -124,27 +150,39 @@ export class CelebrationCanvas {
     this.spawnBurst(this.width * 0.72, this.height * 0.28, 58);
     this.spawnBurst(this.width * 0.5, this.height * 0.22, 72);
     if (!this.running) {
-      this.start(false);
+      this.start(false, 'fireworks');
     }
   }
 
-  start(continuous = true) {
+  start(continuous = true, mode = 'fireworks') {
     if (!this.ctx) return;
     this.resize();
     this.continuous = continuous;
+    this.mode = mode || 'fireworks';
+    this.particles = [];
+    this.rockets = [];
+    this.confetti = [];
 
-    if (this.checkReducedMotion()) {
+    if (this.checkReducedMotion() || this.mode === 'minimal') {
       this.running = false;
       this.drawStaticReducedFrame();
       return;
     }
 
     if (continuous) {
-      this.seedConfetti(85);
-      this.spawnBurst(this.width * 0.28, this.height * 0.32, 60);
-      this.spawnBurst(this.width * 0.72, this.height * 0.26, 60);
-      this.spawnBurst(this.width * 0.5, this.height * 0.2, 76);
-      this.nextLaunchAt = performance.now() + 600;
+      if (this.mode === 'confetti') {
+        this.seedConfettiCannon();
+        this.nextLaunchAt = performance.now() + 2400;
+      } else if (this.mode === 'gold-confetti') {
+        this.seedConfetti(78, true);
+        this.nextLaunchAt = Infinity;
+      } else {
+        this.seedConfetti(85, false);
+        this.spawnBurst(this.width * 0.28, this.height * 0.32, 60);
+        this.spawnBurst(this.width * 0.72, this.height * 0.26, 60);
+        this.spawnBurst(this.width * 0.5, this.height * 0.2, 76);
+        this.nextLaunchAt = performance.now() + 600;
+      }
     }
 
     if (this.running) return;
@@ -165,9 +203,14 @@ export class CelebrationCanvas {
     ctx.clearRect(0, 0, this.width, this.height);
 
     if (this.continuous && now >= this.nextLaunchAt) {
-      this.spawnRocket();
-      if (Math.random() > 0.55) this.spawnRocket();
-      this.nextLaunchAt = now + 750 + Math.random() * 1100;
+      if (this.mode === 'confetti') {
+        this.seedConfettiCannon();
+        this.nextLaunchAt = now + 3200 + Math.random() * 1400;
+      } else if (this.mode === 'fireworks') {
+        this.spawnRocket();
+        if (Math.random() > 0.55) this.spawnRocket();
+        this.nextLaunchAt = now + 750 + Math.random() * 1100;
+      }
     }
 
     // Rockets

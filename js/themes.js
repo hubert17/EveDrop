@@ -168,3 +168,114 @@ export function getThemeById(id) {
 export function getFontById(id) {
   return FONT_PAIRINGS.find((f) => f.id === id) || FONT_PAIRINGS[0];
 }
+
+export const ANIMATION_VIBES = [
+  {
+    id: 'super-flash-boomerang',
+    label: 'Super Flash Boomerang',
+    desc: 'Boomerang zoom 9→1 + broadcast flash + gleaming giant hero',
+    flashBloom: true,
+    canvasMode: 'fireworks',
+  },
+  {
+    id: 'shockwave-slam',
+    label: 'Shockwave Slam',
+    desc: 'Elastic drop slam + expanding rings + impact flash',
+    flashBloom: true,
+    canvasMode: 'fireworks',
+  },
+  {
+    id: 'luxury-shimmer',
+    label: 'Luxury Shimmer',
+    desc: 'Stately gala reveal + liquid metallic light sweep',
+    flashBloom: false,
+    canvasMode: 'gold-confetti',
+  },
+  {
+    id: 'party-bounce',
+    label: 'Party Bounce',
+    desc: 'Playful spring bounce + vibrant confetti cannon',
+    flashBloom: false,
+    canvasMode: 'confetti',
+  },
+  {
+    id: 'minimal-clean',
+    label: 'Minimal Clean',
+    desc: 'Crisp non-flashing emphasis & calm fade reveal',
+    flashBloom: false,
+    canvasMode: 'minimal',
+  },
+];
+
+export const EVENT_TYPES = [
+  {
+    id: 'new-year',
+    label: 'New Year',
+    vibeId: 'super-flash-boomerang',
+    canvasMode: 'fireworks',
+    copy: null,
+  },
+  {
+    id: 'birthday',
+    label: 'Birthday',
+    vibeId: 'party-bounce',
+    canvasMode: 'confetti',
+    copy: {
+      eventName: 'Birthday Countdown',
+      subtitle: 'Make a Wish',
+      celebrationKicker: 'Happy Birthday',
+      celebrationHero: 'TO YOU!',
+    },
+  },
+  {
+    id: 'wedding',
+    label: 'Wedding / Gala',
+    vibeId: 'luxury-shimmer',
+    canvasMode: 'gold-confetti',
+    copy: {
+      eventName: 'The Celebration Begins',
+      subtitle: 'Save the Moment',
+      celebrationKicker: 'Congratulations',
+      celebrationHero: 'FOREVER',
+    },
+  },
+  {
+    id: 'launch',
+    label: 'Launch / Live',
+    vibeId: 'shockwave-slam',
+    canvasMode: 'confetti',
+    copy: {
+      eventName: 'Live Event Launch',
+      subtitle: 'Starting Soon',
+      celebrationKicker: 'We Are',
+      celebrationHero: 'LIVE!',
+    },
+  },
+  {
+    id: 'concert',
+    label: 'Party / Concert',
+    vibeId: 'shockwave-slam',
+    canvasMode: 'fireworks',
+    copy: {
+      eventName: 'Main Stage Drop',
+      subtitle: 'Get Ready',
+      celebrationKicker: "Let's",
+      celebrationHero: 'GO!',
+    },
+  },
+  {
+    id: 'custom',
+    label: 'Custom',
+    vibeId: null,
+    canvasMode: null,
+    copy: null,
+  },
+];
+
+export function getVibeById(id) {
+  return ANIMATION_VIBES.find((v) => v.id === id) || ANIMATION_VIBES[0];
+}
+
+export function getEventTypeById(id) {
+  return EVENT_TYPES.find((e) => e.id === id) || EVENT_TYPES[0];
+}

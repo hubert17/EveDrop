@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=5" />
+  <link rel="stylesheet" href="./css/styles.css?v=6" />
 </head>
 <body>
   <div
@@ -65,7 +65,8 @@
       <div class="bokeh-orb"></div>
     </div>
 
-    <!-- Layer 3: Fireworks & Confetti Canvas -->
+    <!-- Layer 3: Broadcast Flash Bloom + Fireworks & Confetti Canvas -->
+    <div class="zero-flash-overlay" :class="{ active: display.flashBurstActive }" aria-hidden="true"></div>
     <canvas id="celebration-canvas" aria-hidden="true"></canvas>
 
     <!-- Layer 4: Top Context & Warning Badges (hidden in Clean Broadcast Mode) -->
@@ -92,10 +93,10 @@
         v-if="!rehearsalActive && criticalAlert"
         type="button"
         class="stage-badge"
-        :class="criticalAlert.severity"
+        :class="criticalAlert ? criticalAlert.severity : ''"
         @click.stop="openSettings('time')"
       >
-        ⚠ {{ criticalAlert.title }}
+        ⚠ {{ criticalAlert ? criticalAlert.title : '' }}
       </button>
 
       <button
@@ -130,18 +131,18 @@
         :alt="config.eventName + ' logo'"
       />
 
-      <header class="event-header" v-if="!display.isZeroReached || !config.celebrationText">
+      <!-- Header shown during countdown only (avoids redundant repeat at 00:00:00) -->
+      <header class="event-header" v-if="!display.isZeroReached">
         <p v-if="config.subtitle" class="event-subtitle">{{ config.subtitle }}</p>
         <h1 class="event-name">{{ config.eventName || 'EveDrop Countdown' }}</h1>
       </header>
 
-      <!-- Active Countdown Digits -->
+      <!-- Stage 1: Standard Countdown (and 15s→10s anticipation glow) -->
       <section
-        v-if="!display.isZeroReached"
+        v-if="!display.isZeroReached && !display.isFinal9"
         class="countdown-wrap"
         :class="{
-          'final-10': display.isFinal10,
-          'solo-seconds': display.isFinal10 && !display.showDays && !display.showHours && !display.showMinutes,
+          'final-15': display.isFinal15,
           'has-4': display.showDays && display.showHours && display.showMinutes
         }"
         aria-label="Countdown timer"
@@ -169,7 +170,7 @@
           <span class="countdown-label">Sec</span>
         </div>
 
-        <span class="millis-group" v-if="config.showMillis && !display.isFinal10">
+        <span class="millis-group" v-if="config.showMillis && !display.isFinal15">
           <span class="countdown-sep">.</span>
           <div class="countdown-unit ms-unit">
             <span class="countdown-value">{{ display.ms2 }}</span>
@@ -178,10 +179,28 @@
         </span>
       </section>
 
-      <!-- Post-Zero Celebration State -->
-      <section v-else class="celebration-block" aria-live="polite">
-        <p v-if="config.subtitle" class="event-subtitle">{{ config.eventName }}</p>
-        <h1 class="celebration-headline">{{ config.celebrationText || 'Happy New Year!' }}</h1>
+      <!-- Stage 2: Giant Solo Countdown Centerpiece (9s → 1s) -->
+      <section
+        v-else-if="!display.isZeroReached && display.isFinal9"
+        class="countdown-solo"
+        :class="['vibe-' + config.animationVibe, display.tickParity === 0 ? 'tick-a' : 'tick-b']"
+        aria-label="Final countdown"
+      >
+        <div class="shockwave-ring" aria-hidden="true"></div>
+        <div class="solo-digit-card">
+          <span class="solo-digit-value">{{ display.soloDigit }}</span>
+        </div>
+      </section>
+
+      <!-- Stage 3: Non-Redundant Celebration Finale (Kicker + Giant Hero Spotlight) -->
+      <section
+        v-else
+        class="celebration-block"
+        :class="['vibe-' + config.animationVibe, { 'hero-long': isHeroLong }]"
+        aria-live="polite"
+      >
+        <p v-if="config.celebrationKicker" class="celebration-kicker">{{ config.celebrationKicker }}</p>
+        <h1 class="celebration-hero">{{ config.celebrationHero || config.celebrationKicker || 'Celebrate!' }}</h1>
         <div v-if="config.showCountUpAfterZero" class="elapsed-pill">
           +{{ display.elapsedText }} since zero
         </div>
@@ -591,9 +610,24 @@
           </section>
 
           <section class="section-card">
-            <h3 class="section-heading">Event Copy</h3>
+            <h3 class="section-heading">Event Type &amp; Copy</h3>
             <div class="field">
-              <label for="event-name">Event Name</label>
+              <span class="field-label">Quick Event Type Preset</span>
+              <div class="chip-row">
+                <button
+                  v-for="et in eventTypes"
+                  :key="et.id"
+                  type="button"
+                  class="chip"
+                  :class="{ active: config.eventType === et.id }"
+                  @click="applyEventType(et.id)"
+                >
+                  {{ et.label }}
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="event-name">Event Name (shown during countdown)</label>
               <input
                 id="event-name"
                 type="text"
@@ -602,7 +636,7 @@
               />
             </div>
             <div class="field">
-              <label for="event-subtitle">Subtitle</label>
+              <label for="event-subtitle">Subtitle (shown during countdown)</label>
               <input
                 id="event-subtitle"
                 type="text"
@@ -611,16 +645,51 @@
                 @input="updateField('subtitle', $event.target.value)"
               />
             </div>
-            <div class="field">
-              <label for="celebration-text">Celebration Headline (at 00:00:00)</label>
-              <input
-                id="celebration-text"
-                type="text"
-                placeholder="e.g., Happy New Year 2027!"
-                :value="config.celebrationText"
-                @input="updateField('celebrationText', $event.target.value)"
-              />
+            <div class="field-row">
+              <div class="field">
+                <label for="celebration-kicker">Celebration Kicker (00:00:00)</label>
+                <input
+                  id="celebration-kicker"
+                  type="text"
+                  placeholder="e.g., Happy New Year"
+                  :value="config.celebrationKicker"
+                  @input="updateField('celebrationKicker', $event.target.value)"
+                />
+              </div>
+              <div class="field">
+                <label for="celebration-hero">Hero Spotlight (Big &amp; Flashy)</label>
+                <input
+                  id="celebration-hero"
+                  type="text"
+                  placeholder="e.g., 2028 or LIVE!"
+                  :value="config.celebrationHero"
+                  @input="updateField('celebrationHero', $event.target.value)"
+                />
+              </div>
             </div>
+            <p class="field-hint">
+              At 00:00:00, Event Name hides automatically so your Celebration Kicker and giant Hero Spotlight take center stage with zero repetition.
+            </p>
+          </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Animation Vibe (15s → 9s → 0s)</h3>
+            <div class="vibe-grid">
+              <button
+                v-for="v in animationVibes"
+                :key="v.id"
+                type="button"
+                class="vibe-card"
+                :class="{ active: config.animationVibe === v.id }"
+                @click="updateField('animationVibe', v.id)"
+              >
+                <strong>{{ v.label }}</strong>
+                <span>{{ v.desc }}</span>
+              </button>
+            </div>
+            <p class="field-hint">
+              Use <strong>Test 15s</strong> on the stage bar to audition the full 15s → 9s → 00:00:00 transition anytime.
+            </p>
           </section>
 
           <section class="section-card">
@@ -1037,6 +1106,6 @@
     </dialog>
   </div>
 
-  <script type="module" src="./js/app.js?v=5"></script>
+  <script type="module" src="./js/app.js?v=6"></script>
 </body>
 </html>

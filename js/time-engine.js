@@ -251,10 +251,13 @@ export function getDefaultNewYearTarget(nowMs, timeZone) {
   const p = getPartsInZone(nowMs, tz);
   const nextYear = p.year + 1;
   return {
+    eventType: 'new-year',
     dateStr: `${nextYear}-01-01`,
     timeStr: '00:00:00',
     eventName: `New Year ${nextYear}`,
     subtitle: 'Countdown to Midnight',
+    celebrationKicker: 'Happy New Year',
+    celebrationHero: String(nextYear),
     celebrationText: `Happy New Year ${nextYear}!`,
   };
 }
@@ -333,6 +336,7 @@ export function analyzeTargetGuardrails({
   timeStr,
   timeZone,
   eventName,
+  eventType = 'new-year',
   deliveryMode,
   streamDelaySec,
   nowUtcMs,
@@ -386,7 +390,9 @@ export function analyzeTargetGuardrails({
   const normalizedTime = timeStr.length === 5 ? `${timeStr}:00` : timeStr;
   const isMidnightPick = normalizedTime.startsWith('00:00');
   const isNoonPick = normalizedTime.startsWith('12:00');
-  const soundsLikeMidnightEvent = /new\s*year|midnight|eve|nye|12\s*mn|countdown/i.test(eventName || '');
+  const soundsLikeMidnightEvent =
+    eventType === 'new-year' ||
+    /new\s*year|midnight|nye|12\s*mn|\beve\b/i.test(eventName || '');
 
   // Natural-language summary
   let dayPrefix = targetReadable.datePart;
