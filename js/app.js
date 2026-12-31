@@ -77,6 +77,9 @@ function createDefaultConfig() {
     bgDim: theme.bgDim,
     logoSize: 96,
     layoutAlign: 'center',
+    toolbarPosition: 'bottom',
+    tvOverscanSafe: false,
+    extraBottomMargin: 0,
     autoHideZeroUnits: true,
     showMillis: false,
     showTargetPill: true,
@@ -241,6 +244,7 @@ const state = reactive({
       '--bg-pos': this.config.bgPosition || 'center center',
       '--logo-size': `${this.config.logoSize || 96}px`,
       '--glow-strength': String(theme.glowStrength),
+      '--extra-bottom-margin': `${this.config.extraBottomMargin || 0}px`,
     };
   },
 
@@ -597,7 +601,63 @@ const state = reactive({
 
   onKeyDown(e) {
     const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+    const inputType = tag === 'input' && e.target.type ? e.target.type.toLowerCase() : '';
+    const isRange = inputType === 'range';
+
+    // Escape exits rehearsal when settings drawer is closed
+    if (e.key === 'Escape' && !this.settingsOpen && this.rehearsalActive) {
+      e.preventDefault();
+      this.exitRehearsal();
+      return;
+    }
+
+    // TV Remote / D-Pad ArrowLeft & ArrowRight navigation
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      if (this.settingsOpen) {
+        const isTabFocused = Boolean(e.target && e.target.closest && e.target.closest('.drawer-tabs'));
+        if (isTabFocused || (!isInput && !isRange)) {
+          e.preventDefault();
+          const order = ['time', 'style', 'prompt', 'saved'];
+          const idx = order.indexOf(this.activeTab);
+          const nextTab = order[(idx + dir + order.length) % order.length];
+          if (nextTab === 'prompt') this.openPromptTab();
+          else this.activeTab = nextTab;
+          setTimeout(() => {
+            const tabBtns = document.querySelectorAll('.drawer-tabs .tab-btn');
+            const targetBtn = tabBtns[order.indexOf(nextTab)];
+            if (targetBtn) targetBtn.focus();
+          }, 0);
+          return;
+        }
+      } else if (!this.presenterLocked && !this.standbyActive && !isInput) {
+        e.preventDefault();
+        this.wakeHud();
+        const btns = Array.from(document.querySelectorAll('.hud-toolbar .hud-btn'));
+        if (btns.length > 0) {
+          const curIdx = btns.indexOf(document.activeElement);
+          const nextIdx = curIdx === -1
+            ? (dir === 1 ? 0 : btns.length - 1)
+            : (curIdx + dir + btns.length) % btns.length;
+          btns[nextIdx].focus();
+        }
+        return;
+      }
+    }
+
+    // Wake HUD on D-pad / Enter navigation while hidden
+    if (
+      !this.settingsOpen &&
+      !this.presenterLocked &&
+      !isInput &&
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter') &&
+      this.hudHidden
+    ) {
+      this.wakeHud();
+    }
+
+    if (isInput) return;
     const k = e.key.toLowerCase();
     if (k === 's') {
       e.preventDefault();

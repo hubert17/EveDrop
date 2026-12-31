@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=4" />
+  <link rel="stylesheet" href="./css/styles.css?v=5" />
 </head>
 <body>
   <div
@@ -30,7 +30,10 @@
       'layout-bottom': config.layoutAlign === 'bottom',
       'card-none': activeTheme.cardStyle === 'none',
       'card-neon': activeTheme.cardStyle === 'neon',
-      'is-light': activeTheme.isLight
+      'is-light': activeTheme.isLight,
+      'tv-overscan': config.tvOverscanSafe,
+      'toolbar-top': config.toolbarPosition === 'top',
+      'cursor-hidden': hudHidden && !settingsOpen && !standbyActive
     }"
     :style="stageStyleVars"
     v-cloak
@@ -220,7 +223,10 @@
     <nav
       v-if="!presenterLocked"
       class="hud-toolbar"
-      :class="{ 'hud-hidden': hudHidden && !settingsOpen && !standbyActive }"
+      :class="{
+        'hud-hidden': hudHidden && !settingsOpen && !standbyActive,
+        'hud-top': config.toolbarPosition === 'top'
+      }"
       aria-label="Stage controls"
       @click.stop="wakeHud()"
     >
@@ -754,6 +760,55 @@
               <input type="checkbox" :checked="config.showCountUpAfterZero" @change="updateField('showCountUpAfterZero', $event.target.checked)" />
             </label>
           </section>
+
+          <section class="section-card">
+            <h3 class="section-heading">Screen, TV &amp; Safe-Area</h3>
+
+            <div class="field">
+              <label>Controls Bar Position</label>
+              <div class="segmented">
+                <button type="button" :class="{ active: config.toolbarPosition === 'bottom' }" @click="updateField('toolbarPosition', 'bottom')">Bottom</button>
+                <button type="button" :class="{ active: config.toolbarPosition === 'top' }" @click="updateField('toolbarPosition', 'top')">Top</button>
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <span>TV Overscan Safe Mode (~5% outer margin on all 4 sides)</span>
+              <input
+                type="checkbox"
+                :checked="config.tvOverscanSafe"
+                @change="updateField('tvOverscanSafe', $event.target.checked)"
+              />
+            </label>
+
+            <div class="field">
+              <label for="extra-bottom-margin">
+                <span>Extra Bottom Safe Margin</span>
+                <span>+{{ config.extraBottomMargin || 0 }}px</span>
+              </label>
+              <input
+                id="extra-bottom-margin"
+                type="range"
+                min="0"
+                max="100"
+                step="4"
+                :value="config.extraBottomMargin || 0"
+                @input="updateNumeric('extraBottomMargin', $event.target.value)"
+              />
+              <p class="field-hint">
+                Default margins already clear the Windows taskbar (≥56px desktop/TV) and Android/iOS bars (+32px mobile). Slide up for tricky TVs or docks.
+              </p>
+            </div>
+
+            <div class="shortcut-grid" aria-label="Keyboard and TV remote shortcuts">
+              <span><kbd>S</kbd>Settings</span>
+              <span><kbd>F</kbd>Fullscreen</span>
+              <span><kbd>T</kbd>Test 15s</span>
+              <span><kbd>M</kbd>Sound</span>
+              <span><kbd>L</kbd>Lock</span>
+              <span><kbd>←</kbd><kbd>→</kbd>Navigate</span>
+            </div>
+          </section>
         </div>
 
         <!-- ================= TAB 3: AI PROMPT STUDIO ================= -->
@@ -982,6 +1037,6 @@
     </dialog>
   </div>
 
-  <script type="module" src="./js/app.js?v=4"></script>
+  <script type="module" src="./js/app.js?v=5"></script>
 </body>
 </html>
